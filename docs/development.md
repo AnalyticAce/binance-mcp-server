@@ -10,7 +10,7 @@ This guide covers development, testing, and contribution workflows for the Binan
 
 ### Prerequisites
 
-- **Python 3.10+** - Required for modern typing and FastMCP support
+- **Python 3.10+**
 - **Git** - For version control
 - **uv** (recommended) or pip for package management
 
@@ -22,402 +22,203 @@ git clone https://github.com/AnalyticAce/BinanceMCPServer.git
 cd BinanceMCPServer
 ```
 
-#### 2. Set Up Virtual Environment
+#### 2. Install Dependencies
 ```bash
-# Using uv (recommended)
-uv venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+# Using uv (recommended): creates .venv and installs from uv.lock
+uv sync
 
 # Using pip
-python -m venv venv
-source venv/bin/activate   # On Windows: venv\Scripts\activate
-```
-
-#### 3. Install Dependencies
-```bash
-# Development installation
+python -m venv .venv
+source .venv/bin/activate   # On Windows: .venv\Scripts\activate
 pip install -e .
-
-# Install development dependencies
-pip install pytest pytest-cov black isort mypy pre-commit
 ```
 
-#### 4. Set Up Pre-commit Hooks
+#### 3. Set Up Git Hooks
 ```bash
-pre-commit install
+just setup   # or: scripts/setup.sh
 ```
+This points git at `.githooks/` (pre-commit checks on commit, Conventional Commit check on the message),
+installs pre-commit with uv and creates `.env` from `.env.example`. `just check` runs every check CI runs.
 
-#### 5. Configure Environment
+#### 4. Configure Environment
+Use testnet keys while developing:
 ```bash
-# Copy example environment file
-cp .env.example .env
-
-# Edit .env with your credentials
 export BINANCE_API_KEY="your_testnet_key"
 export BINANCE_API_SECRET="your_testnet_secret"
 export BINANCE_TESTNET="true"
 ```
+The same variables can go in a `.env` file in the project root; it is loaded at startup.
 
 ## Project Structure
 
+See [Architecture](architecture.md#folder-structure) for the full layout. In short:
+
+- `binance_mcp_server/core/`: settings, the shared Binance client, errors, types, validators, the tool
+  registry and the generic endpoint tools.
+- `binance_mcp_server/toolsets/<toolset>/`: typed tools, one module per resource.
+- `binance_mcp_server/server.py`: `create_server(settings)` builds the MCP server from the registry.
+- `scripts/tool_coverage.py`: regenerates `core/catalog.py` and `docs/tool-coverage.md`.
+
+## How a Tool Works
+
+A tool is one function decorated with `@tool(toolset, risk, title)` in its toolset package. Its
+`Annotated` parameters are the input schema, its return model is the output schema, and its risk decides
+annotations and whether it is registered at all. The full contract, with a worked example, is in
+[Architecture: the tool contract](architecture.md#the-tool-contract).
+
+### Shared building blocks (`core/`)
+
+| Name | Where | Purpose |
+|------|-------|---------|
+| `tool`, `Risk` | `core/registry.py` | Register a typed tool |
+| `get_client()` | `core/client.py` | The process-wide python-binance `Client` (honours `BINANCE_TESTNET`) |
+| `InvalidInputError` | `core/errors.py` | `ValueError` subclass for caller input the model can correct |
+| `binance_tool` | `core/errors.py` | Applied by `@tool`: rate limit, then converts failures into `ToolError` |
+| `validate_symbol`, `validate_positive_number`, `validate_limit_parameter`, ... | `core/validation.py` | Validators; raise `InvalidInputError` |
+| `Symbol`, `Coin`, `TimestampMs` | `core/types.py` | Shared input types (pattern + description) |
+| `DecimalStr`, `UnixMs`, `OrderSideName`, `OrderTypeName`, `OrderStatus`, `TimeInForce`, `PositionSide` | `core/types.py` | Shared output types and enums |
+| `to_decimal_str(x)` | `core/types.py` | Formats a number for Binance in plain notation (`1e-05` → `"0.00001"`) |
+
+### Results
+
+Tools return typed pydantic models. The MCP SDK publishes each tool's `output_schema` from the return type, validates every result against it, and sends it as `structured_content`. Amounts (prices, quantities, balances) are decimal strings, never floats.
+
+### Errors
+
+`binance_tool` decides what the model sees:
+
+| Raised inside the tool | Client receives |
+|------------------------|-----------------|
+| `InvalidInputError` (validators) | `is_error=true`, `Invalid input: <message>` |
+| `BinanceAPIException` | `is_error=true`, `Binance rejected the request (code <code>): <message>` |
+| `BinanceRequestException` | `is_error=true`, `Binance request failed: <message>` |
+| Rate limit exceeded | `is_error=true`, `Rate limit exceeded. Retry in a few seconds.` |
+| Anything else (bugs, malformed Binance data, missing config) | Propagates; the SDK returns exactly `Error executing tool <name>` and logs the traceback |
+
+The client sees each `ToolError` message after the SDK's prefix, e.g. `Error executing tool spot_create_order: Invalid input: price is required for LIMIT orders`.
+
+All `ToolError` messages pass through `_sanitize_error_message`, which redacts key/secret-like strings.
+
+Invalid arguments never reach the tool: the strict input schema rejects wrong types, enum values, out-of-range numbers and unknown argument names. The client gets `is_error=true` with the pydantic message, for example:
+
 ```
-BinanceMCPServer/
-├── binance_mcp_server/          # Main package
-│   ├── __init__.py
-│   ├── server.py                # FastMCP server with tool registration
-│   ├── config.py                # Configuration management
-│   ├── utils.py                 # Shared utilities and rate limiting
-│   ├── cli.py                   # Command-line interface
-│   └── tools/                   # Individual tool implementations
-│       ├── __init__.py
-│       ├── get_ticker_price.py  # Price data tool
-│       ├── get_balance.py       # Account balance tool
-│       ├── create_order.py      # Order creation tool
-│       └── ...                  # Other tools
-├── tests/                       # Test suite
-│   ├── __init__.py
-│   ├── conftest.py             # Pytest configuration
-│   ├── test_server.py          # Server tests
-│   └── test_tools/             # Tool-specific tests
-├── docs/                       # Documentation
-│   ├── index.md
-│   ├── api-reference.md
-│   └── ...
-├── scripts/                    # Utility scripts
-├── pyproject.toml             # Package configuration
-├── mkdocs.yml                 # Documentation configuration
-└── README.md
+Error executing tool spot_create_order: 1 validation error for spot_create_orderArguments
+side
+  Input should be 'BUY' or 'SELL' ...
 ```
+
+An unknown argument reports `Extra inputs are not permitted`.
 
 ## Development Workflow
-
-### Code Style and Formatting
-
-The project uses standardized code formatting:
-
-#### Black (Code Formatting)
-```bash
-# Format all Python files
-black binance_mcp_server/ tests/
-
-# Check formatting without changes
-black --check binance_mcp_server/ tests/
-```
-
-#### isort (Import Sorting)
-```bash
-# Sort imports
-isort binance_mcp_server/ tests/
-
-# Check import sorting
-isort --check-only binance_mcp_server/ tests/
-```
-
-#### Type Checking with mypy
-```bash
-# Run type checking
-mypy binance_mcp_server/
-```
 
 ### Testing
 
 #### Running Tests
 ```bash
 # Run all tests
-pytest
+uv run --with pytest pytest -q
 
-# Run with coverage
-pytest --cov=binance_mcp_server --cov-report=html
-
-# Run specific test file
-pytest tests/test_tools/test_get_ticker_price.py
+# Run a specific test file
+uv run --with pytest pytest -q tests/toolsets/spot/test_market.py
 
 # Run with verbose output
-pytest -v
+uv run --with pytest pytest -v
 ```
 
-#### Test Categories
+Tests never call Binance: they replace `binance_mcp_server.core.client._client` with a mock.
 
-**Unit Tests**: Test individual functions and modules
-```bash
-pytest tests/test_tools/
-```
+#### Test Layers
 
-**Integration Tests**: Test tool integration with mocked Binance API
-```bash
-pytest tests/test_server.py
-```
+**Tool unit tests** (`tests/toolsets/<toolset>/`): call the implementation directly, assert on the returned model, and use `pytest.raises(ToolError)` for failures.
 
-**End-to-End Tests**: Test complete workflows (requires testnet API keys)
-```bash
-pytest tests/test_e2e.py --run-e2e
-```
+**Registry tests** (`tests/test_registry.py`): toolset and risk gating, registry rules, the generic endpoint tools, and a check that `core/catalog.py` and `docs/tool-coverage.md` are up to date.
+
+**MCP surface tests** (`tests/test_server.py`, `tests/test_error_handling.py`): use the in-memory client `mcp.Client(mcp)` to check schemas, annotations, structured output and `is_error` results exactly as an MCP client sees them.
 
 ### Adding New Tools
 
-#### Step 1: Create Tool Module
-
-Create a new file in `binance_mcp_server/tools/`:
-
-```python
-# binance_mcp_server/tools/get_new_feature.py
-import logging
-from typing import Dict, Any
-from binance.exceptions import BinanceAPIException, BinanceRequestException
-from binance_mcp_server.utils import (
-    get_binance_client,
-    create_error_response,
-    create_success_response,
-    rate_limited,
-    binance_rate_limiter,
-)
-
-logger = logging.getLogger(__name__)
-
-@rate_limited(binance_rate_limiter)
-def get_new_feature(param1: str, param2: int = None) -> Dict[str, Any]:
-    """
-    Tool description.
-    
-    Args:
-        param1: Description of parameter 1
-        param2: Optional description of parameter 2
-        
-    Returns:
-        Dict containing success status and data
-        
-    Examples:
-        result = get_new_feature("value1", 123)
-        if result["success"]:
-            data = result["data"]
-    """
-    logger.info(f"Tool called: get_new_feature with param1={param1}, param2={param2}")
-    
-    try:
-        client = get_binance_client()
-        
-        # Implement tool logic
-        api_result = client.some_api_method(param1, param2)
-        
-        # Process and format result
-        processed_data = {
-            "processed_field": api_result["field"],
-            "calculated_value": api_result["value"] * 2
-        }
-        
-        logger.info("Successfully executed get_new_feature")
-        
-        return create_success_response(
-            data=processed_data,
-            metadata={
-                "source": "binance_api",
-                "endpoint": "new_feature"
-            }
-        )
-        
-    except (BinanceAPIException, BinanceRequestException) as e:
-        logger.error(f"Error in get_new_feature: {str(e)}")
-        return create_error_response("binance_api_error", f"Error: {str(e)}")
-    
-    except Exception as e:
-        logger.error(f"Unexpected error in get_new_feature: {str(e)}")
-        return create_error_response("tool_error", f"Tool execution failed: {str(e)}")
-```
-
-#### Step 2: Register Tool in Server
-
-Add the tool to `binance_mcp_server/server.py`:
-
-```python
-@mcp.tool()
-def get_new_feature(param1: str, param2: Optional[int] = None) -> Dict[str, Any]:
-    """
-    Tool description for MCP clients.
-    
-    Args:
-        param1: Description of parameter 1
-        param2: Optional description of parameter 2
-        
-    Returns:
-        Dictionary containing success status and data
-    """
-    logger.info(f"Tool called: get_new_feature with param1={param1}, param2={param2}")
-    
-    try:
-        from binance_mcp_server.tools.get_new_feature import get_new_feature as _get_new_feature
-        result = _get_new_feature(param1, param2)
-        
-        if result.get("success"):
-            logger.info("Successfully executed get_new_feature")
-        else:
-            logger.warning(f"Failed to execute get_new_feature: {result.get('error', {}).get('message')}")
-            
-        return result
-        
-    except Exception as e:
-        logger.error(f"Unexpected error in get_new_feature tool: {str(e)}")
-        return {
-            "success": False,
-            "error": {
-                "type": "tool_error",
-                "message": f"Tool execution failed: {str(e)}"
-            }
-        }
-```
-
-#### Step 3: Create Tests
-
-Create test file in `tests/test_tools/`:
-
-```python
-# tests/test_tools/test_get_new_feature.py
-import pytest
-from unittest.mock import Mock, patch
-from binance_mcp_server.tools.get_new_feature import get_new_feature
-
-class TestGetNewFeature:
-    
-    @patch('binance_mcp_server.tools.get_new_feature.get_binance_client')
-    def test_get_new_feature_success(self, mock_get_client):
-        # Arrange
-        mock_client = Mock()
-        mock_client.some_api_method.return_value = {
-            "field": "test_value",
-            "value": 50
-        }
-        mock_get_client.return_value = mock_client
-        
-        # Act
-        result = get_new_feature("test_param", 123)
-        
-        # Assert
-        assert result["success"] is True
-        assert result["data"]["processed_field"] == "test_value"
-        assert result["data"]["calculated_value"] == 100
-        mock_client.some_api_method.assert_called_once_with("test_param", 123)
-    
-    @patch('binance_mcp_server.tools.get_new_feature.get_binance_client')
-    def test_get_new_feature_api_error(self, mock_get_client):
-        # Arrange
-        from binance.exceptions import BinanceAPIException
-        mock_client = Mock()
-        mock_client.some_api_method.side_effect = BinanceAPIException("API Error")
-        mock_get_client.return_value = mock_client
-        
-        # Act
-        result = get_new_feature("test_param")
-        
-        # Assert
-        assert result["success"] is False
-        assert result["error"]["type"] == "binance_api_error"
-        assert "API Error" in result["error"]["message"]
-```
-
-#### Step 4: Update Documentation
-
-Add tool documentation to `docs/api-reference.md`:
-
-```markdown
-### get_new_feature
-
-Description of the new tool.
-
-**Parameters:**
-- `param1` (string, required): Description
-- `param2` (integer, optional): Description
-
-**Example:**
-```json
-{
-  "tool": "get_new_feature",
-  "arguments": {
-    "param1": "value",
-    "param2": 123
-  }
-}
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "processed_field": "value",
-    "calculated_value": 246
-  }
-}
-```
-```
+1. Pick the next `Build` row for your toolset in [Tool coverage](tool-coverage.md).
+2. Write the tool in `binance_mcp_server/toolsets/<toolset>/<resource>.py` following
+   [the tool contract](architecture.md#the-tool-contract). If the module is new, import it in the
+   toolset's `__init__.py`.
+3. Add tests in `tests/toolsets/<toolset>/test_<resource>.py`
+   ([example](architecture.md#testing-a-tool)).
+4. Run `python scripts/tool_coverage.py`: the method moves to `Covered` and leaves the generic tools.
+5. Run the tests, and add the tool to [API Reference](api-reference.md).
 
 ### Running the Development Server
 
-#### STDIO Mode (for MCP testing)
+#### STDIO Mode (for MCP clients)
 ```bash
-# For development - when working from source
-python -m binance_mcp_server.cli
+# From source
+uv run python -m binance_mcp_server.cli
 
-# For testing installed package
+# Installed package
 binance-mcp-server
 ```
 
 #### HTTP Mode (for development)
 ```bash
 # From source
-python -m binance_mcp_server.cli --transport streamable-http --port 8000 --log-level DEBUG
+uv run python -m binance_mcp_server.cli --transport streamable-http --port 8000
 
-# From installed package  
-binance-mcp-server --transport streamable-http --port 8000 --log-level DEBUG
+# Installed package
+binance-mcp-server --transport streamable-http --port 8000
 ```
 
-#### Testing HTTP Endpoints
-```bash
-curl -X POST http://localhost:8000/call \
-  -H "Content-Type: application/json" \
-  -d '{"tool": "get_ticker_price", "arguments": {"symbol": "BTCUSDT"}}'
-```
+The streamable HTTP endpoint is served at `http://localhost:8000/mcp` (SSE: `/sse`). It speaks MCP JSON-RPC, so use an MCP client (for example the MCP Inspector, `npx @modelcontextprotocol/inspector`) rather than plain `curl`. The HTTP transports have no authentication; keep them bound to `localhost`.
 
 ## Debugging
 
 ### Logging Configuration
 
-Enable debug logging for detailed output:
+`python -m binance_mcp_server.server` accepts a log level:
 
 ```bash
-python -m binance_mcp_server.server --log-level DEBUG
+uv run python -m binance_mcp_server.server --log-level DEBUG
+```
+
+Logs go to stderr, so they never mix with the STDIO protocol stream.
+
+### Calling a Tool Without an MCP Client
+
+```python
+import asyncio
+from mcp import Client
+from binance_mcp_server import mcp
+
+async def main():
+    async with Client(mcp) as client:
+        result = await client.call_tool("spot_get_ticker_price", {"symbol": "BTCUSDT"})
+        print(result.is_error, result.structured_content or result.content)
+
+asyncio.run(main())
 ```
 
 ### Common Debug Scenarios
 
 #### API Connection Issues
 ```python
-# Test client connection
-from binance_mcp_server.utils import get_binance_client
+from binance_mcp_server.core.client import get_client
 
-try:
-    client = get_binance_client()
-    result = client.ping()
-    print("Connection successful:", result)
-except Exception as e:
-    print("Connection failed:", e)
+client = get_client()   # raises RuntimeError if credentials are missing; python-binance pings on creation
+print(client.get_server_time())
 ```
 
 #### Rate Limiting
 ```python
-# Check rate limiter status
-from binance_mcp_server.utils import binance_rate_limiter
+from binance_mcp_server.core.errors import binance_rate_limiter
 
-print(f"Current calls: {len(binance_rate_limiter.calls)}")
-print(f"Can proceed: {binance_rate_limiter.can_proceed()}")
+print(f"Calls in window: {len(binance_rate_limiter.calls)} / {binance_rate_limiter.max_calls}")
 ```
 
 #### Configuration Validation
 ```python
-# Validate configuration
-from binance_mcp_server.config import BinanceConfig
+from binance_mcp_server.core.config import get_settings
 
-config = BinanceConfig()
-print(f"Valid: {config.is_valid()}")
-print(f"Errors: {config.get_validation_errors()}")
+settings = get_settings()
+print(settings.toolsets, settings.allow_trading, settings.allow_funds)
+print(f"Errors: {settings.errors()}")
 print(f"Testnet: {config.testnet}")
 ```
 
@@ -435,7 +236,7 @@ print(f"Testnet: {config.testnet}")
 
 ### Code Review Process
 
-1. **Automated checks** must pass (tests, linting, type checking)
+1. **Tests** must pass
 2. **Code review** by maintainers
 3. **Documentation review** for completeness and accuracy
 4. **Testing** on testnet environment
@@ -467,29 +268,27 @@ For new features:
 
 The project uses semantic versioning (SemVer):
 
-- **MAJOR**: Breaking changes
+- **MAJOR**: Breaking changes (including changes to tool result shapes)
 - **MINOR**: New features, backward compatible
 - **PATCH**: Bug fixes, backward compatible
 
+The server reports the installed package version (from `pyproject.toml`) to MCP clients; there is no second copy to update.
+
 ### Creating a Release
 
-1. **Update version** in `pyproject.toml`
-2. **Update CHANGELOG.md** with release notes
-3. **Run full test suite** on testnet and production
-4. **Create git tag** with version number
-5. **Build and publish** to PyPI
-6. **Deploy documentation** to GitHub Pages
+Releases are automated by `release-please` (`.github/workflows/release.yml`): it keeps a release PR open that
+bumps `pyproject.toml` and updates `CHANGELOG.md` from Conventional Commits. Merging it tags the release,
+creates the GitHub Release and publishes to PyPI via trusted publishing. Docs deploy on every push to `main`
+that touches `docs/`.
 
 ### Testing Checklist
 
 Before release:
 
-- [ ] All tests pass locally
-- [ ] All tests pass in CI/CD
-- [ ] Documentation builds successfully
+- [ ] All tests pass locally and in CI
+- [ ] Documentation builds successfully (`mkdocs build`)
 - [ ] Manual testing on testnet
-- [ ] Manual testing on production (read-only operations)
-- [ ] Performance testing under load
+- [ ] Manual testing on production (read-only tools only)
 - [ ] Security review of changes
 
 ## Troubleshooting Development Issues
@@ -498,43 +297,34 @@ Before release:
 
 #### 1. Import Errors
 ```bash
-# Ensure package is installed in development mode
-pip install -e .
+# Reinstall the project into the environment
+uv sync          # or: pip install -e .
 ```
 
 #### 2. Test Failures
 ```bash
-# Run tests with verbose output
-pytest -v -s
+# Run with output and stop at the first failure
+uv run --with pytest pytest -x -s
 
-# Run specific failing test
-pytest tests/test_tools/test_specific.py::test_method -v
+# Run one test
+uv run --with pytest pytest tests/toolsets/spot/test_market.py::TestGetOrderBook::test_get_order_book_sorting -v
 ```
 
-#### 3. Type Checking Errors
-```bash
-# Run mypy with verbose output
-mypy binance_mcp_server/ --show-error-codes
-```
+#### 3. A Test Reaches the Real Binance Client
+Patch `binance_mcp_server.core.client._client` (every tool gets the client through `get_client()`), not a
+name inside a tool module.
 
-#### 4. API Rate Limiting During Testing
-```bash
-# Use longer delays between test API calls
-pytest --timeout=60 -s
-```
+#### 4. Output Validation Errors
+If a tool returns exactly `Error executing tool <name>` and the log shows a pydantic `ValidationError`, Binance returned data that doesn't match the result model (a new enum value, a missing field). Update the model in the toolset module.
 
 ### Development Tools
 
 #### Useful Scripts
 ```bash
-# Format and check code
-scripts/format.sh
-
-# Run all quality checks
-scripts/check.sh
-
-# Build documentation
-scripts/build-docs.sh
+just setup        # one-time: deps, git hooks, .env
+just check        # every lint/security hook + tests
+just test -x      # tests (args pass through to pytest)
+just repo-setup   # GitHub merge settings, branch protection, pypi environment (admin)
 ```
 
 #### IDE Configuration
@@ -542,13 +332,10 @@ scripts/build-docs.sh
 **VS Code** - Recommended extensions:
 - Python
 - Pylance
-- Black Formatter
-- isort
-- Better TOML
+- Even Better TOML
 
 **PyCharm** - Recommended settings:
-- Enable type checking
-- Configure Black as external tool
-- Set up pytest as test runner
+- Set pytest as the test runner
+- Point the interpreter at `.venv`
 
 This development guide provides everything needed to contribute effectively to the Binance MCP Server project.

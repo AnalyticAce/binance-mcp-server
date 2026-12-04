@@ -26,14 +26,14 @@ The easiest way to get started is by installing the official package from [PyPI]
 === "Development Installation"
     ```bash
     # Only for contributors - regular users should use pip install above
-    git clone https://github.com/AnalyticAce/BinanceMCPServer.git
-    cd BinanceMCPServer
-    pip install -e .
+    git clone https://github.com/AnalyticAce/binance-mcp-server.git
+    cd binance-mcp-server
+    uv sync
     ```
 
 > 💡 **Benefits of PyPI Installation:**
 > - ✅ Always the latest stable version
-> - ✅ Automatic dependency management  
+> - ✅ Automatic dependency management
 > - ✅ Easy updates with `pip install --upgrade binance-mcp-server`
 > - ✅ No need to manage source code
 
@@ -43,15 +43,15 @@ The easiest way to get started is by installing the official package from [PyPI]
 
 1. **Login to Binance**: Go to [binance.com](https://binance.com) or [binance.us](https://binance.us)
 
-2. **Create API Key**: 
+2. **Create API Key**:
    - Navigate to Account → API Management
-   - Click "Create API" 
+   - Click "Create API"
    - Choose "System generated" API key
 
 3. **Configure Permissions**:
    ```
    ✅ Enable Reading      (Required for market data)
-   ✅ Enable Spot Trading (Required for trading operations)  
+   ✅ Enable Spot Trading (Required for trading operations)
    ✅ Enable Futures      (Optional, for futures trading)
    ❌ Enable Withdrawals  (Not recommended for security)
    ```
@@ -69,17 +69,17 @@ Set up your API credentials as environment variables:
     # Required: Your Binance API credentials
     export BINANCE_API_KEY="your_api_key_here"
     export BINANCE_API_SECRET="your_api_secret_here"
-    
+
     # Recommended: Use testnet for development
     export BINANCE_TESTNET="true"
     ```
 
 === "Windows (PowerShell)"
     ```powershell
-    # Required: Your Binance API credentials  
+    # Required: Your Binance API credentials
     $env:BINANCE_API_KEY="your_api_key_here"
     $env:BINANCE_API_SECRET="your_api_secret_here"
-    
+
     # Recommended: Use testnet for development
     $env:BINANCE_TESTNET="true"
     ```
@@ -98,7 +98,9 @@ Set up your API credentials as environment variables:
 |----------|----------|---------|-------------|
 | `BINANCE_API_KEY` | ✅ Yes | None | Your Binance API key |
 | `BINANCE_API_SECRET` | ✅ Yes | None | Your Binance API secret |
-| `BINANCE_TESTNET` | ❌ No | `false` | Use testnet environment |
+| `BINANCE_TESTNET` | ❌ No | `false` | Use testnet environment (only the exact value `true` enables it) |
+
+A `.env` file in the working directory is loaded automatically when the server starts.
 
 ## Running the Server
 
@@ -108,19 +110,19 @@ Set up your API credentials as environment variables:
     ```bash
     # Default mode for MCP clients (Claude, etc.) - using PyPI installation
     binance-mcp-server
-    
-    # With custom log level
-    binance-mcp-server --log-level DEBUG
+
+    # Against the Binance testnet
+    binance-mcp-server --binance-testnet
     ```
 
 === "HTTP (Testing)"
     ```bash
-    # For testing and development
+    # For testing and development (listens on localhost only)
     binance-mcp-server --transport streamable-http --port 8000
-    
-    # Custom host and port
-    binance-mcp-server --transport streamable-http --host 0.0.0.0 --port 3000
     ```
+
+    !!! danger "No authentication on HTTP transports"
+        The HTTP and SSE transports have no authentication. Anyone who can reach the port can call every tool, including `spot_create_order`. Keep the default `--host localhost`; do not bind to `0.0.0.0` on a reachable network.
 
 === "SSE (Server-Sent Events)"
     ```bash
@@ -134,15 +136,16 @@ Set up your API credentials as environment variables:
 binance-mcp-server [OPTIONS]
 
 Options:
-  --api-key, -k TEXT               Binance API key (or set BINANCE_API_KEY env var)
-  --api-secret, -s TEXT            Binance API secret (or set BINANCE_API_SECRET env var)  
-  --binance-testnet, -t            Use testnet environment (recommended for testing)
+  -k, --api-key TEXT               Binance API key (or set BINANCE_API_KEY)
+  -s, --api-secret TEXT            Binance API secret (or set BINANCE_API_SECRET)
+  -t, --binance-testnet            Use the Binance testnet (or set BINANCE_TESTNET=true)
   --transport [stdio|streamable-http|sse]  Transport method (default: stdio)
-  --port INTEGER                   Port for HTTP transport (default: 8000)
-  --host TEXT                     Host for HTTP transport (default: localhost)
-  --log-level [DEBUG|INFO|WARNING|ERROR]  Set logging level (default: INFO)
-  --help                          Show help message
+  -p, --port INTEGER               Port for HTTP/SSE transport (default: 8000)
+  -h, --host TEXT                  Host for HTTP/SSE transport (default: localhost)
+  --help                           Show help message
 ```
+
+Note that `-h` is the short form of `--host`; use `--help` for help. Prefer environment variables over `--api-key` / `--api-secret`, which are visible in the process list.
 
 ## MCP Client Configuration
 
@@ -177,7 +180,7 @@ Add to your Claude Desktop configuration file:
           "command": "binance-mcp-server",
           "args": [],
           "env": {
-            "BINANCE_API_KEY": "your_api_key_here", 
+            "BINANCE_API_KEY": "your_api_key_here",
             "BINANCE_API_SECRET": "your_api_secret_here",
             "BINANCE_TESTNET": "true"
           }
@@ -203,92 +206,117 @@ The server will communicate via stdin/stdout for MCP protocol messages.
 
 Test the server connection:
 
-=== "HTTP Testing"
+=== "MCP Inspector"
     ```bash
-    # Start server in HTTP mode
-    binance-mcp-server --transport streamable-http --port 8000
-    
-    # Test with curl (in another terminal)
-    curl -X POST http://localhost:8000/call \
-      -H "Content-Type: application/json" \
-      -d '{"tool": "get_ticker_price", "arguments": {"symbol": "BTCUSDT"}}'
+    # Opens a web UI that lists the tools and lets you call them
+    npx @modelcontextprotocol/inspector binance-mcp-server --binance-testnet
     ```
 
 === "Python Testing"
     ```python
+    import asyncio
     import os
-    from binance_mcp_server.tools.get_ticker_price import get_ticker_price
-    
-    # Set environment variables
+
     os.environ["BINANCE_API_KEY"] = "your_key"
     os.environ["BINANCE_API_SECRET"] = "your_secret"
     os.environ["BINANCE_TESTNET"] = "true"
-    
-    # Test a simple API call
-    result = get_ticker_price("BTCUSDT")
-    print(f"BTC Price: ${result['data']['price']}")
+
+    from mcp import Client
+    from binance_mcp_server import mcp
+
+    async def main():
+        async with Client(mcp) as client:  # in-memory, no transport needed
+            result = await client.call_tool("spot_get_ticker_price", {"symbol": "BTCUSDT"})
+            if result.is_error:
+                print("Error:", result.content[0].text)
+            else:
+                print("BTC price:", result.structured_content["price"])  # e.g. "65000.10000000"
+
+    asyncio.run(main())
     ```
 
 ## Troubleshooting
 
 ### Common Issues
 
+Tool failures are returned to the client as MCP tool errors (`is_error: true`). The message always starts with `Error executing tool <name>`, followed by one of the details below.
+
 #### ❌ Configuration Errors
+The server refuses to start:
 ```
-Error: Invalid Binance configuration: BINANCE_API_KEY environment variable is required
+Configuration Error:
+  • BINANCE_API_KEY environment variable is required
 ```
 **Solution**: Ensure environment variables are set correctly
 
-#### ❌ API Authentication Errors  
+#### ❌ API Authentication Errors
 ```
-Error: API-key format invalid
+Error executing tool spot_get_balance: Binance rejected the request (code -2014): API-key format invalid.
+Error executing tool spot_get_balance: Binance rejected the request (code -2015): Invalid API-key, IP, or permissions for action.
 ```
 **Solutions**:
 - Verify API key and secret are correct
 - Check API key permissions in Binance account
 - Ensure IP restrictions allow your server IP
+- Testnet keys only work with `--binance-testnet`, and production keys only without it
 
 #### ❌ Rate Limit Errors
 ```
-Error: API rate limit exceeded
+Error executing tool spot_get_ticker_price: Rate limit exceeded. Retry in a few seconds.
 ```
+This comes from the server's own limiter (1200 calls per 60 seconds). Binance's own limits surface as `Binance rejected the request (code -1003): ...`.
+
 **Solutions**:
-- Wait a few minutes before retrying
+- Wait before retrying
 - Reduce request frequency
-- Contact Binance support for higher limits
 
 #### ❌ Network Errors
 ```
-Error: Connection timeout
+Error executing tool spot_get_balance: Binance request failed: ...
 ```
 **Solutions**:
 - Check internet connectivity
 - Verify firewall settings
-- Try using testnet first
+
+#### ❌ Invalid arguments
+```
+Error executing tool spot_create_order: 1 validation error for spot_create_orderArguments
+side
+  Input should be 'BUY' or 'SELL' [type=literal_error, input_value='buy', input_type=str]
+```
+Arguments are checked against the tool's input schema before anything is sent to Binance: wrong types, values outside an enum or range, and unknown arguments (`Extra inputs are not permitted`) are rejected.
+
+#### ❌ Generic tool errors
+```
+Error executing tool spot_get_balance
+```
+Nothing follows the tool name: unexpected failures (including a missing or broken configuration at call time) are masked so no internal details reach the client. The full traceback is in the server log (stderr).
 
 ### Testnet vs Production
 
-| Environment | API Base URL | Purpose |
-|------------|--------------|---------|
-| **Testnet** | `https://testnet.binance.vision` | Development & Testing |
-| **Production** | `https://api.binance.com` | Live Trading |
+| Environment | Spot | USD-M futures | Purpose |
+|------------|------|---------------|---------|
+| **Testnet** | `https://testnet.binance.vision` | `https://testnet.binancefuture.com` | Development & Testing |
+| **Production** | `https://api.binance.com` | `https://fapi.binance.com` | Live Trading |
+
+The wallet tools (`wallet_get_deposit_address`, `wallet_get_deposit_history`, `wallet_get_withdraw_history`), `spot_get_account_snapshot` and `spot_get_fee_info` use Binance `/sapi` endpoints, which have no testnet: they always call production, even in testnet mode. They are read-only.
 
 !!! warning "Important"
     Always start with testnet (`BINANCE_TESTNET=true`) for development and testing. Testnet uses fake money and allows safe experimentation.
 
 ### Logging
 
-Enable debug logging for troubleshooting:
+Logs are written to stderr at INFO level. `binance-mcp-server` has no log-level option; for debug logs, run the alternative entry point:
 
 ```bash
-binance-mcp-server --log-level DEBUG
+python -m binance_mcp_server.server --log-level DEBUG
 ```
 
+This entry point also validates credentials more strictly (key and secret at least 32 characters) and exits with code 84 on configuration errors.
+
 Log output includes:
-- API requests and responses
-- Rate limiting status
-- Error details and stack traces
 - Configuration validation results
+- Full tracebacks for unexpected tool errors (masked in the response to the client)
 
 ## Next Steps
 

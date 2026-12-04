@@ -21,8 +21,7 @@ When contributing to this repository, please first discuss the changes you wish 
 See our comprehensive [Development Guide](development.md) for detailed setup instructions, including:
 
 - Prerequisites and installation
-- Local development environment setup
-- Code formatting and linting
+- Project structure and how a tool works
 - Testing guidelines
 - Adding new tools
 
@@ -33,7 +32,7 @@ See our comprehensive [Development Guide](development.md) for detailed setup ins
 - [ ] **Test your changes** thoroughly on Binance testnet
 - [ ] **Run the full test suite** and ensure all tests pass
 - [ ] **Update documentation** if you've changed APIs or added features
-- [ ] **Follow code style guidelines** (Black formatting, type hints)
+- [ ] **Follow code style guidelines** (type hints, typed result models, described fields)
 - [ ] **Add tests** for new functionality
 - [ ] **Check that build succeeds** with your changes
 
@@ -48,7 +47,7 @@ See our comprehensive [Development Guide](development.md) for detailed setup ins
 
 ### Review Process
 
-1. **Automated checks** must pass (CI/CD, tests, linting)
+1. **Tests** must pass
 2. **Code review** by project maintainers
 3. **Security review** for changes affecting API interactions
 4. **Documentation review** for completeness
@@ -58,10 +57,10 @@ See our comprehensive [Development Guide](development.md) for detailed setup ins
 
 ### Testing Requirements
 
-- **Unit tests** for all new functions and methods
-- **Integration tests** for tool interactions with Binance API
-- **Error handling tests** for various failure scenarios
-- **Mock tests** to avoid real API calls during development
+- **Unit tests** for each tool implementation, asserting on the returned model
+- **MCP-level tests** with the in-memory client (`mcp.Client(mcp)`) for schemas, structured output and `is_error` results
+- **Error handling tests** using `pytest.raises(ToolError)` for invalid input and Binance errors
+- **Mocks only**: replace `binance_mcp_server.core.client._client` with a mock; tests never call Binance
 
 ### Testing on Testnet
 
@@ -77,23 +76,21 @@ export BINANCE_API_SECRET="your_testnet_secret"
 
 ```bash
 # Run all tests
-pytest
-
-# Run with coverage
-pytest --cov=binance_mcp_server
+uv run --with pytest pytest -q
 
 # Run specific tests
-pytest tests/test_tools/test_new_feature.py
+uv run --with pytest pytest -q tests/toolsets/spot/test_market.py
 ```
 
 ## 📝 Documentation Guidelines
 
 ### Documentation Requirements
 
-- **API documentation** for any new tools
+- **API documentation** for any new tools (see [API Reference](api-reference.md))
 - **Code comments** for complex logic
 - **Type hints** for all function parameters and returns
-- **Docstrings** following Google style
+- **`Field(description=...)`** on every parameter and result field: these become the schemas MCP clients see
+- **A one-line docstring** on each tool: it becomes the tool description
 - **Usage examples** for new features
 
 ### Documentation Style
@@ -141,11 +138,13 @@ Documentation contributions are always welcome:
 
 When adding new Binance API tools:
 
-1. **Create tool module** in `binance_mcp_server/tools/`
-2. **Follow existing patterns** for error handling and response format
-3. **Add comprehensive tests**
-4. **Document the tool** in API reference
-5. **Register tool** in main server
+1. **Pick the endpoint** from your toolset's `Build` rows in [Tool coverage](tool-coverage.md)
+2. **Write one decorated function** in `binance_mcp_server/toolsets/<toolset>/<resource>.py`, following [the tool contract](architecture.md#the-tool-contract): `@tool(toolset, risk, title)`, typed parameters, a pydantic result model, no try/except
+3. **Add tests** in `tests/toolsets/<toolset>/`
+4. **Regenerate** the catalog and coverage doc: `python scripts/tool_coverage.py`
+5. **Document the tool** in the API reference
+
+Only your toolset's directories change; `server.py` and `core/` don't.
 
 #### Bug Fixes
 
@@ -158,49 +157,48 @@ When adding new Binance API tools:
 
 ### Python Code Style
 
-- **Black** for code formatting
-- **isort** for import sorting
-- **mypy** for type checking
+- **PEP 8** style, matching the surrounding code
 - **pytest** for testing
-- **Google-style docstrings**
+- **Type hints** everywhere; pydantic models for tool results
+- **No unused imports** (`uvx ruff check --select F401` is a quick check)
 
 ### Code Quality
 
 - **Type hints** for all function signatures
-- **Error handling** for all external API calls
-- **Rate limiting** consideration for new API endpoints
-- **Logging** for debugging and monitoring
+- **Error handling through `binance_tool`**: raise `InvalidInputError` for input the model can fix; let Binance and unexpected errors propagate to the decorator and the SDK
+- **Typed results**: `DecimalStr` for amounts, `UnixMs` for timestamps, enums for fixed value sets
+- **Correct annotations**: `READ_ONLY` unless the tool changes account state (`PLACES_ORDER`)
 - **Security** best practices for credential handling
 
 ### Commit Messages
 
-Use conventional commit format:
+Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`, scope optional.
+Types: `build chore ci docs feat fix perf refactor revert style test`. The `commit-msg` hook enforces it.
 
 ```
 feat(tools): add get_margin_info tool
 fix(config): handle missing environment variables
-docs(api): update examples for get_balance
-test(orders): add integration tests for create_order
+docs: update examples for get_balance
 ```
+
+## 🔀 Workflow
+
+1. One-time setup: `just setup` (installs deps with uv, points git at `.githooks/`, installs pre-commit, creates `.env` from `.env.example`).
+2. Branch from `main`: `feat/short-name`, `fix/short-name`. `main` is protected: changes land only through a PR.
+3. Run `just check` before pushing (pre-commit hooks: ruff, yamllint, shellcheck, gitleaks, actionlint, zizmor; then the test suite).
+4. Open a PR. Its **title** must be a Conventional Commit, since it becomes the squash commit. CI (lint, tests on Python 3.10 and 3.13), security scans (Gitleaks, Trivy) and the AI review (PR-Agent) run automatically. Comment `/review`, `/describe`, `/improve` or `/ask` to run PR-Agent on demand.
+5. Squash-merge once green.
 
 ## 🚀 Release Process
 
-### Version Management
-
-We follow [Semantic Versioning (SemVer)](https://semver.org/):
-
-- **MAJOR**: Breaking changes
-- **MINOR**: New features, backward compatible
-- **PATCH**: Bug fixes, backward compatible
+Releases are automated with `release-please`. It keeps a release PR open on `main` with the next version
+(`pyproject.toml`) and `CHANGELOG.md`, derived from commit types (`fix` → patch, `feat` → minor, `!` → major).
+Merging it tags the version, creates the GitHub Release and publishes to PyPI. Don't bump the version by hand.
 
 ### Release Checklist
 
-- [ ] All tests pass on multiple Python versions
+- [ ] Manual testing on testnet for trading/funds changes
 - [ ] Documentation is up to date
-- [ ] Version number updated in `pyproject.toml`
-- [ ] Changelog updated with release notes
-- [ ] Security review completed
-- [ ] Performance testing on testnet
 
 ## 🔒 Security Guidelines
 
@@ -213,10 +211,10 @@ We follow [Semantic Versioning (SemVer)](https://semver.org/):
 
 ### Code Security
 
-- **Validate all inputs** from external sources
-- **Sanitize user data** before API calls
-- **Handle rate limiting** properly
-- **Implement proper error handling** without exposing sensitive information
+- **Validate all inputs**: strict `Annotated` parameter schemas plus the validators in `core/validation.py`
+- **Never put secrets in error messages**: `ToolError` text is sanitized, but don't build messages from credentials
+- **Let unexpected exceptions propagate**: the SDK masks them so internals don't reach the client
+- **Give every tool the right `Risk`**: it sets the annotations clients use to ask the user first, and keeps write tools off unless the user enables them
 
 ## 📞 Getting Help
 

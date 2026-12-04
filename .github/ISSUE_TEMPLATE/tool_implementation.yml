@@ -1,0 +1,149 @@
+name: 🧰 Tool implementation
+description: Implement one typed MCP tool for a Binance endpoint (see docs/architecture.md, "The tool contract")
+title: "[<toolset>] <toolset>_<action>: <one-line purpose>"
+labels: ["tool"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue per tool. Take the endpoint from your toolset's `Build` rows in `docs/tool-coverage.md`
+        and follow the tool contract in `docs/architecture.md`.
+        Also add the labels `toolset:<toolset>`, `risk:<risk>`, `crud:<crud>` and `phase:<n>`.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What the tool does, in one or two sentences.
+    validations:
+      required: true
+
+  - type: input
+    id: tool-name
+    attributes:
+      label: Tool name (proposed)
+      placeholder: "spot_cancel_order"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: toolset
+    attributes:
+      label: Toolset
+      options:
+        - spot
+        - futures
+        - futures_coin
+        - margin
+        - wallet
+        - earn
+        - loans
+        - options
+        - portfolio_margin
+        - sub_accounts
+        - algo
+        - mining
+        - other
+    validations:
+      required: true
+
+  - type: input
+    id: method
+    attributes:
+      label: python-binance method
+      placeholder: "Client.cancel_order"
+    validations:
+      required: true
+
+  - type: input
+    id: endpoint
+    attributes:
+      label: Binance endpoint
+      placeholder: "DELETE /api/v3/order (link to the Binance docs)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk
+      description: From the Risk column of docs/tool-coverage.md. It decides gating and annotations.
+      options:
+        - read (always registered)
+        - config (BINANCE_ALLOW_TRADING)
+        - trade (BINANCE_ALLOW_TRADING)
+        - funds (BINANCE_ALLOW_FUNDS)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: crud
+    attributes:
+      label: CRUD
+      options: [Read, Create, Update, Delete]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Phase
+      options: ["1", "2", "3", "4", "5"]
+    validations:
+      required: true
+
+  - type: textarea
+    id: inputs
+    attributes:
+      label: Inputs
+      description: One row per parameter.
+      value: |
+        | Parameter (tool) | Binance name | Required | Type | Notes |
+        |---|---|---|---|---|
+        | `symbol` | `symbol` | yes | `Symbol` | |
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      value: |
+        A pydantic model built from the Binance response, keeping Binance's field names (camelCase), with a
+        `description` on every field. Amounts as `DecimalStr`, timestamps as `UnixMs`, fixed value sets as `Literal`.
+
+  - type: textarea
+    id: implementation
+    attributes:
+      label: Implementation checklist
+      value: |
+        - [ ] `@tool(...)` function following the tool contract (docs/architecture.md)
+        - [ ] Typed `Annotated` parameters with descriptions and constraints; snake_case mapped to Binance's camelCase
+        - [ ] Output model with a description on every field
+        - [ ] Validation for rules the schema can't express raises `InvalidInputError`
+        - [ ] `python scripts/tool_coverage.py` run: the method shows `Covered` and has left `core/catalog.py`
+        - [ ] Tool documented in `docs/api-reference.md`
+    validations:
+      required: true
+
+  - type: textarea
+    id: tests
+    attributes:
+      label: Test suite
+      description: Keep the standard tests; add the write-tool tests if risk is not `read`; list this tool's own cases.
+      value: |
+        **Standard**
+        - [ ] **Success**: a Binance sample response returns the model with the expected fields
+        - [ ] **Request mapping**: python-binance is called once with exactly the mapped parameters
+        - [ ] **Schema rejection**: an invalid argument returns `is_error` and Binance is never called
+        - [ ] **Binance rejection**: `BinanceAPIException` reaches the model as `ToolError` with code and message
+        - [ ] **Malformed response**: masked, never reported as `Invalid input`
+
+        **Write tools only (risk ≠ read)**
+        - [ ] **Gating**: not listed with default settings; listed with the matching `BINANCE_ALLOW_*` flag
+        - [ ] **Annotations**: read-only / destructive / idempotent hints match the risk
+
+        **Specific to this tool**
+        - [ ]
+    validations:
+      required: true

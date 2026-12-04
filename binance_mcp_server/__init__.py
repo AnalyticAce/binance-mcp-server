@@ -6,3 +6,4 @@ the Binance cryptocurrency exchange API.
 """
 
 from binance_mcp_server.server import mcp
+__all__ = ["mcp"]

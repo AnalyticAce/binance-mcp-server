@@ -16,7 +16,9 @@ classifiers = [
     "Intended Audience :: Developers",
 ]
 dependencies = [
-    "fastmcp>=2.5.1",
+    "mcp>=2.3,<3",
+    "pydantic>=2",
+    "python-dotenv>=1.0",
     "python-binance>=1.0.29",
     "typer>=0.16.0",
 ]
@@ -26,3 +28,9 @@ binance-mcp-server = "binance_mcp_server.cli:app"
 
 [project.urls]
 Homepage = "https://analyticace.github.io/BinanceMCPServer/"
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]  # pyflakes + pycodestyle errors; widen once the codebase is clean

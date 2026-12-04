@@ -1,7 +1,7 @@
 site_name: Binance MCP Server -  Documentation
 site_url: https://analyticace.github.io/binance-mcp-server
 site_description: >-
-  Unofficial tools and server implementation for Binance's Model Context Protocol (MCP). 
+  Unofficial tools and server implementation for Binance's Model Context Protocol (MCP).
   Designed to support developers building crypto trading AI Agents.
 site_author: DOSSEH Shalom
 
@@ -95,7 +95,7 @@ markdown_extensions:
   - pymdownx.highlight
   - def_list
   - toc:
-      permalink: True
+      permalink: true
   - markdown.extensions.md_in_html
   - pymdownx.snippets:
       check_paths: true
@@ -145,7 +145,10 @@ nav:
   - Setup Guide: setup.md
   - API Reference: api-reference.md
   - Configuration: configuration.md
+  - Security: security.md
   - Examples: examples.md
   - Development: development.md
   - MCP Tools: suggested_mcp_tools.md
+  - Implementation Plan: implementation-plan.md
+  - Tool Coverage: tool-coverage.md
   - Contributing: contributing.md

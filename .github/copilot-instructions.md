@@ -1,6 +1,6 @@
 # Copilot Instructions - Best Development Practices
 
-This guide establishes development standards and best practices for our tech stack: Python, FastAPI, FastMCP. Following these practices ensures maintainable, sustainable, and high-quality systems.
+This guide establishes development standards and best practices for our tech stack: Python, FastAPI, and the official MCP Python SDK (`mcp`). Following these practices ensures maintainable, sustainable, and high-quality systems.
 when building the mcp server follow the guidelines available at https://modelcontextprotocol.io/quickstart/server using the #fetch tool
 
 ## General Instructions
