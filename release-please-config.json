@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "python",
+      "package-name": "binance-mcp-server",
+      "include-component-in-tag": false
+    }
+  },
+  "bootstrap-sha": "fedb145489de887e8164f40a1e0d666318141f9d"
+}

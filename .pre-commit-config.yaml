@@ -1,9 +1,61 @@
+# Mirrors production-starter, plus ruff for Python.
+# Bump revs with: pre-commit autoupdate
+default_stages: [pre-commit]  # file checks run on commit; commit-msg hooks opt in below
 repos:
-  - repo: local
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
     hooks:
-      - id: commit-msg-check
-        name: Commit message convention check
-        entry: bash scripts/commit_msg_checker.sh
-        language: system
+      - id: trailing-whitespace
+        exclude: &generated ^docs/tool-coverage\.md$  # written by scripts/tool_coverage.py
+      - id: end-of-file-fixer
+        exclude: *generated
+      - id: check-yaml
+        args: [--unsafe]  # mkdocs.yml uses !!python/name tags
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: check-executables-have-shebangs
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        files: ^(scripts/.*\.sh|\.githooks/.*)$
+        types: [file]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # GitHub Actions: actionlint catches broken workflows, zizmor catches insecure ones.
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+
+  # Commit messages: Conventional Commits spec (types: build chore ci docs feat fix perf refactor revert style test).
+  # Same type list the PR title check (.github/workflows/pr-title.yml) enforces.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
         stages: [commit-msg]
-        pass_filenames: true
+        args: [--verbose]

@@ -2,33 +2,34 @@ name: Deploy Documentation
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - 'docs/**'
+      - 'mkdocs.yml'
       - '.github/workflows/deploy-docs.yml'
   pull_request:
-    branches:
-      - main
     paths:
       - 'docs/**'
+      - 'mkdocs.yml'
       - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  deploy:
+  docs:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # gh-deploy pushes to the gh-pages branch
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-python@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: 3.x
-      - uses: actions/cache@v4
+          persist-credentials: ${{ github.event_name != 'pull_request' }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          key: ${{ github.ref }}
-          path: .cache
-      - run: pip install mkdocs pillow cairosvg mkdocs-material
-      - run: mkdocs gh-deploy --force
+          enable-cache: false
+      # PRs only check the site builds; main publishes it.
+      - if: github.event_name == 'pull_request'
+        run: uvx --with mkdocs-material --with pillow --with cairosvg mkdocs build --strict
+      - if: github.event_name != 'pull_request'
+        run: uvx --with mkdocs-material --with pillow --with cairosvg mkdocs gh-deploy --force

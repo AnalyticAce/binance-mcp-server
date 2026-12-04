@@ -1,0 +1,8 @@
+#!/usr/bin/env sh
+# Runs the pre-commit framework on staged files.
+set -e
+if ! command -v pre-commit >/dev/null 2>&1; then
+  echo "pre-commit not installed. Run scripts/setup.sh (installs it with uv)." >&2
+  exit 1
+fi
+exec pre-commit run --hook-stage pre-commit
