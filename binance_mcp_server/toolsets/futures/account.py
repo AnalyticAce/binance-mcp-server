@@ -1,12 +1,13 @@
 """USDⓈ-M futures account: positions, PnL and liquidations."""
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
 from binance_mcp_server.core.client import get_client
 from binance_mcp_server.core.registry import Risk, tool
 from binance_mcp_server.core.types import DecimalStr, OrderSideName, PositionSide, UnixMs
+from binance_mcp_server.core.validation import validate_symbol
 
 FuturesOrderType = Literal["LIMIT", "MARKET", "STOP", "STOP_MARKET", "TAKE_PROFIT", "TAKE_PROFIT_MARKET", "TRAILING_STOP_MARKET"]
 FuturesTimeInForce = Literal["GTC", "IOC", "FOK", "GTX", "GTD"]
@@ -103,3 +104,39 @@ class LiquidationHistory(BaseModel):
 def get_liquidation_history() -> LiquidationHistory:
     """Get the account's futures liquidation (forced) orders."""
     return LiquidationHistory(orders=get_client().futures_liquidation_orders())
+
+
+TradingRuleIndicatorName = Literal["UFR", "IFER", "GCR", "DR"]
+
+
+class TradingRuleIndicator(BaseModel):
+    """A quantitative trading rule indicator from Binance's USD-M apiTradingStatus endpoint."""
+
+    indicator: TradingRuleIndicatorName = Field(
+        description="UFR (unfilled order ratio), IFER (IOC/FOK expiration ratio), GCR (GTC cancellation ratio) or DR (dust order ratio)."
+    )
+    value: float = Field(description="Current ratio of the indicator.")
+    triggerValue: float = Field(description="Ratio at which Binance restricts trading.")
+    plannedRecoverTime: UnixMs = Field(description="When the restriction is planned to lift, Unix ms; 0 if none.")
+    isLocked: bool = Field(description="True if the account or symbol is currently restricted by this rule.")
+
+
+class ApiTradingStatus(BaseModel):
+    indicators: dict[str, list[TradingRuleIndicator]] = Field(
+        description="Indicators keyed by symbol, e.g. 'BTCUSDT'; 'ACCOUNT' when no symbol was requested."
+    )
+    updateTime: UnixMs = Field(description="Last update, Unix ms.")
+
+
+@tool("futures", Risk.READ, "Futures API Trading Status")
+def get_api_trading_status(
+    symbol: Annotated[Optional[str], Field(
+        description="Futures contract, e.g. 'BTCUSDT'. Omit for account-level indicators.",
+        pattern=r"^[A-Za-z0-9]{3,20}$",
+    )] = None,
+) -> ApiTradingStatus:
+    """Get the futures quantitative trading rules status (unfilled order ratio and similar indicators)."""
+    params = {}
+    if symbol and symbol.strip():
+        params["symbol"] = validate_symbol(symbol)
+    return ApiTradingStatus.model_validate(get_client().futures_api_trading_status(**params))

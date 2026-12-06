@@ -113,6 +113,7 @@ Tool names are `<toolset>_<action>`. Only the toolsets in `BINANCE_TOOLSETS` (de
 | `futures_get_position_info` | Current USD-M futures positions |
 | `futures_get_pnl` | Wallet balance, unrealized profit and margin balance per asset |
 | `futures_get_liquidation_history` | Forced (liquidation) orders |
+| `futures_get_api_trading_status` | Quantitative trading rules status (unfilled ratio, etc.) |
 
 #### Wallet (`wallet`)
 

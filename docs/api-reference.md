@@ -11,7 +11,7 @@ The tables are generated from the tool schemas the server publishes (`tools/list
 | [Market data](#market-data-tools) | `spot_get_ticker_price`, `spot_get_ticker`, `spot_get_order_book`, `spot_get_available_assets` |
 | [Account](#account-tools) | `spot_get_balance`, `spot_get_fee_info`, `spot_get_account_snapshot` |
 | [Trading](#trading-tools) | `spot_create_order`, `spot_get_orders` |
-| [Futures](#futures-tools) | `futures_get_position_info`, `futures_get_pnl`, `futures_get_liquidation_history` |
+| [Futures](#futures-tools) | `futures_get_position_info`, `futures_get_pnl`, `futures_get_liquidation_history`, `futures_get_api_trading_status` |
 | [Wallet](#wallet-tools) | `wallet_get_deposit_address`, `wallet_get_deposit_history`, `wallet_get_withdraw_history` |
 
 ## How results work
@@ -985,6 +985,74 @@ Read-only.
       "updateTime": 1596107620087
     }
   ]
+}
+```
+
+---
+
+### futures_get_api_trading_status
+
+Get the futures quantitative trading rules status (unfilled order ratio and similar indicators).
+
+Read-only.
+
+**Parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `symbol` | string \| null | no | Futures contract, e.g. 'BTCUSDT'. Omit for account-level indicators. (pattern `^[A-Za-z0-9]{3,20}$`) |
+
+**Example call**
+
+```json
+{
+  "name": "futures_get_api_trading_status",
+  "arguments": {
+    "symbol": "BTCUSDT"
+  }
+}
+```
+
+**Result**
+
+| Field | Type | Description |
+|---|---|---|
+| `indicators` | dict[string, list[`TradingRuleIndicator`]] | Indicators keyed by symbol, e.g. 'BTCUSDT'; 'ACCOUNT' when no symbol was requested. |
+| `updateTime` | integer | Last update, Unix ms. (≥ 0) |
+
+`TradingRuleIndicator`
+
+| Field | Type | Description |
+|---|---|---|
+| `indicator` | enum | UFR (unfilled order ratio), IFER (IOC/FOK expiration ratio), GCR (GTC cancellation ratio) or DR (dust order ratio). (one of `UFR`, `IFER`, `GCR`, `DR`) |
+| `value` | number | Current ratio of the indicator. |
+| `triggerValue` | number | Ratio at which Binance restricts trading. |
+| `plannedRecoverTime` | integer | When the restriction is planned to lift, Unix ms; 0 if none. (≥ 0) |
+| `isLocked` | boolean | True if the account or symbol is currently restricted by this rule. |
+
+**Example result**
+
+```json
+{
+  "indicators": {
+    "BTCUSDT": [
+      {
+        "indicator": "UFR",
+        "value": 0.05,
+        "triggerValue": 0.995,
+        "plannedRecoverTime": 1545741270000,
+        "isLocked": true
+      },
+      {
+        "indicator": "IFER",
+        "value": 0.99,
+        "triggerValue": 0.99,
+        "plannedRecoverTime": 1545741270000,
+        "isLocked": false
+      }
+    ]
+  },
+  "updateTime": 1545741270000
 }
 ```
 
