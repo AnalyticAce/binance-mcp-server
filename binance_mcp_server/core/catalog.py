@@ -92,7 +92,6 @@ CATALOG = (
     Endpoint('futures_account_transfer', 'futures', 'funds', 'POST', '/sapi/futures/transfer', 'Execute transfer between spot account and futures account.'),
     Endpoint('futures_adl_quantile_estimate', 'futures', 'read', 'GET', '/fapi/adlQuantile', 'Get Position ADL Quantile Estimate'),
     Endpoint('futures_aggregate_trades', 'futures', 'read', 'GET', '/fapi/aggTrades', 'Get compressed, aggregate trades. Trades that fill at the time, from the same order, with '),
-    Endpoint('futures_api_trading_status', 'futures', 'read', 'GET', '/fapi/apiTradingStatus', 'Get quantitative trading rules for order placement, such as Unfilled Ratio (UFR), Good-Til'),
     Endpoint('futures_cancel_all_open_orders', 'futures', 'trade', 'DELETE', '/fapi/allOpenOrders', 'Cancel all open futures orders'),
     Endpoint('futures_cancel_order', 'futures', 'trade', 'DELETE', '/fapi/order', 'Cancel an active futures order.'),
     Endpoint('futures_cancel_orders', 'futures', 'trade', 'DELETE', '/fapi/batchOrders', 'Cancel multiple futures orders'),
