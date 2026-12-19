@@ -548,7 +548,6 @@ CATALOG = (
     Endpoint('get_c2c_trade_history', 'wallet', 'read', 'GET', '/sapi/c2c/orderMatch/listUserOrderHistory', 'Get C2C Trade History'),
     Endpoint('get_convert_trade_history', 'wallet', 'read', 'GET', '/sapi/convert/tradeFlow', 'Get C2C Trade History'),
     Endpoint('get_dust_assets', 'wallet', 'read', 'POST', '/sapi/asset/dust-btc', 'Get assets that can be converted into BNB'),
-    Endpoint('get_dust_log', 'wallet', 'read', 'GET', '/sapi/asset/dribblet', 'Get log of small amounts exchanged for BNB.'),
     Endpoint('get_fiat_deposit_withdraw_history', 'wallet', 'read', 'GET', '/sapi/fiat/orders', 'Get Fiat Deposit/Withdraw History'),
     Endpoint('get_fiat_payments_history', 'wallet', 'read', 'GET', '/sapi/fiat/payments', 'Get Fiat Payments History'),
     Endpoint('get_margin_dust_assets', 'wallet', 'read', 'GET', '/sapi/margin/dust', 'Get margin assets that can be converted into BNB.'),

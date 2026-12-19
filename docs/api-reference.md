@@ -12,7 +12,7 @@ The tables are generated from the tool schemas the server publishes (`tools/list
 | [Account](#account-tools) | `spot_get_balance`, `spot_get_fee_info`, `spot_get_account_snapshot` |
 | [Trading](#trading-tools) | `spot_create_order`, `spot_get_orders` |
 | [Futures](#futures-tools) | `futures_get_position_info`, `futures_get_pnl`, `futures_get_liquidation_history` |
-| [Wallet](#wallet-tools) | `wallet_get_deposit_address`, `wallet_get_deposit_history`, `wallet_get_withdraw_history` |
+| [Wallet](#wallet-tools) | `wallet_get_deposit_address`, `wallet_get_deposit_history`, `wallet_get_withdraw_history`, `wallet_get_dust_log` |
 
 ## How results work
 
@@ -52,7 +52,7 @@ The server allows **1200 tool calls per 60 seconds**, shared by all tools in the
 
 ## Testnet
 
-With `BINANCE_TESTNET=true`, spot and futures calls go to Binance's testnet. Binance has no testnet for wallet endpoints, so `wallet_get_deposit_address`, `wallet_get_deposit_history`, `wallet_get_withdraw_history`, `spot_get_account_snapshot` and `spot_get_fee_info` always call the live API.
+With `BINANCE_TESTNET=true`, spot and futures calls go to Binance's testnet. Binance has no testnet for wallet endpoints, so `wallet_get_deposit_address`, `wallet_get_deposit_history`, `wallet_get_withdraw_history`, `wallet_get_dust_log`, `spot_get_account_snapshot` and `spot_get_fee_info` always call the live API.
 
 ## Market data tools
 
@@ -992,7 +992,7 @@ Read-only.
 
 ## Wallet tools
 
-Deposit addresses and deposit/withdrawal history. Implemented in `binance_mcp_server/toolsets/wallet/capital.py`.
+Deposit addresses and deposit/withdrawal history (`binance_mcp_server/toolsets/wallet/capital.py`), and the dust-to-BNB conversion log (`binance_mcp_server/toolsets/wallet/dust.py`).
 
 ### wallet_get_deposit_address
 
@@ -1176,6 +1176,91 @@ Read-only.
       "transferType": 0,
       "withdrawOrderId": "WITHDRAWtest123",
       "info": "The address is not valid. Please confirm with the recipient"
+    }
+  ]
+}
+```
+
+---
+
+### wallet_get_dust_log
+
+Get the log of small balances ("dust") converted to BNB, optionally within a time range.
+
+end_time must not be before start_time. Binance returns at most the last 100 conversions.
+
+Read-only.
+
+**Parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `start_time` | integer \| null | no | Unix timestamp in milliseconds. (≥ 0) |
+| `end_time` | integer \| null | no | Unix timestamp in milliseconds. (≥ 0) |
+
+**Example call**
+
+```json
+{
+  "name": "wallet_get_dust_log",
+  "arguments": {
+    "start_time": 1615000000000,
+    "end_time": 1617000000000
+  }
+}
+```
+
+**Result**
+
+| Field | Type | Description |
+|---|---|---|
+| `total` | integer | Number of conversions in the log. (≥ 0) |
+| `userAssetDribblets` | list[`Dribblet`] (optional) | Conversions, newest first. Binance returns at most the last 100, and none before 2020-12-01. |
+
+`Dribblet`
+
+| Field | Type | Description |
+|---|---|---|
+| `operateTime` | integer | When the conversion ran, Unix ms. (≥ 0) |
+| `totalTransferedAmount` | decimal string | Total BNB credited by this conversion, after fees. |
+| `totalServiceChargeAmount` | decimal string | Total fee charged for this conversion, in BNB. |
+| `transId` | integer | Binance id of the conversion. |
+| `userAssetDribbletDetails` | list[`DribbletDetail`] | One entry per asset converted in this conversion. |
+
+`DribbletDetail`
+
+| Field | Type | Description |
+|---|---|---|
+| `transId` | integer | Id of the conversion this asset was part of. |
+| `serviceChargeAmount` | decimal string | Fee charged for this asset, in BNB. |
+| `amount` | decimal string | Amount of fromAsset that was converted. |
+| `operateTime` | integer | When the asset was converted, Unix ms. (≥ 0) |
+| `transferedAmount` | decimal string | BNB credited for this asset, after the fee. |
+| `fromAsset` | string | Asset that was converted, e.g. 'USDT'. |
+| `targetAsset` | string \| null (optional) | Asset received, normally 'BNB'; absent in older records. |
+
+**Example result**
+
+```json
+{
+  "total": 1,
+  "userAssetDribblets": [
+    {
+      "operateTime": 1615985535000,
+      "totalTransferedAmount": "0.00132256",
+      "totalServiceChargeAmount": "0.00002699",
+      "transId": 45178372831,
+      "userAssetDribbletDetails": [
+        {
+          "transId": 4359321,
+          "serviceChargeAmount": "0.000009",
+          "amount": "0.0009",
+          "operateTime": 1615985535000,
+          "transferedAmount": "0.000441",
+          "fromAsset": "USDT",
+          "targetAsset": "BNB"
+        }
+      ]
     }
   ]
 }
